@@ -1,4 +1,4 @@
-import { buildSale, saleMoves, voidMoves } from '../logic/sale.js';
+import { buildSale, saleMoves } from '../logic/sale.js';
 import { stockLevels as levelsOf, lowStock as lowOf, countMove } from '../logic/stock.js';
 import { summarizeDay, cashDiff, canOpenDay, nextOrderNo } from '../logic/day.js';
 import { localDayId } from '../logic/id.js';
@@ -68,10 +68,13 @@ export function createRepo(store, { now, newId }) {
         if (!day || day.closedAt) throw new Error('DAY_CLOSED');
         const at = iso();
         sale.voided = { at, reason: String(reason || '').trim() };
-        const byId = Object.fromEntries((await t.all('products')).map((p) => [p.id, p]));
+        // Борлуулалтын үед бодитоор хасагдсан хөдөлгөөнийг буцаана (барааны төрөл хойно өөрчлөгдсөн ч зөв)
+        const reversals = (await t.all('moves'))
+          .filter((m) => m.saleId === saleId && m.reason === 'sale')
+          .map((m) => ({ id: newId(), productId: m.productId, qty: -m.qty, reason: 'void', saleId, note: '', at }));
         await t.put('sales', sale);
         await queue(t, 'sale', sale.id, sale);
-        for (const m of voidMoves(sale, byId, newId, at)) { await t.put('moves', m); await queue(t, 'move', m.id, m); }
+        for (const m of reversals) { await t.put('moves', m); await queue(t, 'move', m.id, m); }
         return sale;
       });
     },
@@ -97,7 +100,8 @@ export function createRepo(store, { now, newId }) {
         const day = await openDayIn(t);
         if (!day) throw new Error('NO_OPEN_DAY');
         const summary = summarizeDay(day, (await t.all('sales')).filter((s) => s.dayId === day.id));
-        Object.assign(day, { closedAt: iso(), countedCash, cashDiff: cashDiff(summary, countedCash), transferCheck, posCheck, note, summary });
+        const closedAt = iso();
+        Object.assign(day, { closedAt, firstClosedAt: day.firstClosedAt || closedAt, countedCash, cashDiff: cashDiff(summary, countedCash), transferCheck, posCheck, note, summary });
         await t.put('days', day);
         await queue(t, 'day', day.id, day);
         return day;
@@ -109,6 +113,7 @@ export function createRepo(store, { now, newId }) {
         if (open && open.id !== dayId) throw new Error('OPEN_DAY_EXISTS');
         const day = await t.get('days', dayId);
         if (!day) throw new Error('NOT_FOUND');
+        if (day.closedAt) day.reopenCount = (day.reopenCount || 0) + 1;
         day.closedAt = null;
         await t.put('days', day);
         await queue(t, 'day', day.id, day);

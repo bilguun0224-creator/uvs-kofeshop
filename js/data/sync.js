@@ -61,10 +61,16 @@ export function requestSync() {
       pendingAgain = false;
       r = await syncOnce(currentRepo);
     } while (pendingAgain && !r.error);
+    // Илгээж чадаагүй бол апп хаагдсан ч интернэт орж ирэхэд хөтөч дахин оролдоно
+    if (r.error && r.error !== 'NO_CONFIG') registerBackgroundSync();
     for (const fn of listeners) fn(r);
     return r;
   })().finally(() => { running = null; });
   return running;
+}
+
+function registerBackgroundSync() {
+  globalThis.navigator?.serviceWorker?.ready?.then((reg) => reg.sync?.register('outbox')).catch(() => {});
 }
 
 export function startAutoSync(repo) {
@@ -73,6 +79,6 @@ export function startAutoSync(repo) {
   globalThis.addEventListener?.('online', onOnline);
   const timer = setInterval(() => requestSync(), 60000);
   requestSync();
-  navigator.serviceWorker?.ready?.then((reg) => reg.sync?.register('outbox')).catch(() => {});
+  registerBackgroundSync();
   return () => { clearInterval(timer); globalThis.removeEventListener?.('online', onOnline); currentRepo = null; };
 }

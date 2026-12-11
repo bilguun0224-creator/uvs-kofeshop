@@ -78,7 +78,11 @@ async function main() {
   });
   onSyncResult(() => ctx.refreshBadge());
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { type: 'module' }).catch((e) => console.warn('SW', e));
+  // localhost дээр хөгжүүлэхэд кэш саад болохгүйн тулд SW-ийг ?sw=1 үед л асаана
+  const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
+  if ('serviceWorker' in navigator && (!isLocal || new URLSearchParams(location.search).has('sw'))) {
+    navigator.serviceWorker.register('sw.js', { type: 'module' }).catch((e) => console.warn('SW', e));
+  }
   startAutoSync(repo);
   await ctx.refreshBadge();
 
